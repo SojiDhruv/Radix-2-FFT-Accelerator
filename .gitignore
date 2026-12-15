@@ -1,0 +1,24 @@
+# Compiled object files
+*.o
+*.obj
+
+# Executables
+*.exe
+*.out
+main
+
+# Static and shared libraries
+*.a
+*.so
+*.dll
+
+# Dependency files
+*.d
+
+# Build directories
+build/
+bin/
+
+# Debug files
+*.dSYM/
+*.pdb
