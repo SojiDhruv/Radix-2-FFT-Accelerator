@@ -1,8 +1,11 @@
+#include <stdio.h>
 #include <string.h>
 #include <math.h>
 #include "fft.h"
 
 #define PI 3.14159265358979323846
+
+void PrintFT(complex_t *X);
 
 complex_t ComplexAdd(complex_t A, complex_t B){
   complex_t S;
@@ -25,8 +28,8 @@ complex_t ComplexMult(complex_t A, complex_t B){
   return P;
 }
 
-void ReversePermute(int *x){
-  if (x == NULL){
+void ReversePermute(complex_t *X){
+  if (X == NULL){
     return;
   }
 
@@ -40,27 +43,19 @@ void ReversePermute(int *x){
       idx = idx >> 1;
     }
     if (i < rev){
-      int swap = x[rev];
-      x[rev] = x[i];
-      x[i] = swap;
+      complex_t swap = X[rev];
+      X[rev] = X[i];
+      X[i] = swap;
     }
     rev = 0;
   }
 }
 
-void FFTStage(complex_t *X, int N){
-  if (N == 1){
-    return;
-  }
-
+void FFTButterflyGroup(complex_t *X, int stride){
   complex_t A, B, T;
-  int stride = N/2;
-
-  FFTStage(X, N/2);
-  FFTStage(X + stride, N/2);
 
   for (int k=0; k < stride; k++){
-    complex_t W = {cos(2 * PI * k / N), -sin(2 * PI * k / N)};
+    complex_t W = {cos(2 * PI * k / (stride * 2)), -sin(2 * PI * k / (stride * 2))};
 
     A = X[k];
     B = X[k + stride];
@@ -73,20 +68,32 @@ void FFTStage(complex_t *X, int N){
 }
 
 void ComputeFFT(int *x, complex_t *X){
-  if (x == NULL || X == NULL){
-    return;
-  }
-
-  ReversePermute(x);
-
   for (int i=0; i < DFT_WIDTH; i++){
     X[i].re = x[i];
     X[i].im = 0;
   }
 
-  FFTStage(X, DFT_WIDTH);
+  ReversePermute(X);
+  int stride = 1;
+  int stage = 1;
+  int N = DFT_WIDTH;
+
+  while (stride <= DFT_WIDTH/2){
+    for (int i = 0; i < N; i += 2){
+      FFTButterflyGroup(X + i * stride, stride);
+    }
+    
+    stride = stride * 2;
+    N = N / 2;
+  }
 }
 
+/*********** FUNCTION ARCHIVE ***********/
+/*The following functions were developed for convenience but are left unused*/
+
+// Used to compute the DFT of an input signal
+// Used to verify correctness of recursive and iterative FFTs
+//
 void ComputeDFT(int *x, complex_t *X){
   if (x == NULL || X == NULL){
     return;
@@ -102,5 +109,32 @@ void ComputeDFT(int *x, complex_t *X){
       X[k].re = X[k].re + (x[n] * W.re);  // real twiddle component
       X[k].im = X[k].im + (x[n] * W.im);  // complex twiddle component
     }
+  }
+}
+
+// Used to compute the FFT of an input signal recursively
+// Used to develop FFTButterflyGroup() and ComputeFFT()
+//
+void RecursiveFFT(complex_t *X, int N){
+  if (N == 1){
+    return;
+  }
+
+  complex_t A, B, T;
+  int stride = N/2;
+
+  RecursiveFFT(X, N/2);
+  RecursiveFFT(X + stride, N/2);
+
+  for (int k=0; k < stride; k++){
+    complex_t W = {cos(2 * PI * k / N), -sin(2 * PI * k / N)};
+
+    A = X[k];
+    B = X[k + stride];
+
+    T = ComplexMult(B, W);
+
+    X[k] = ComplexAdd(A, T);
+    X[k + stride] = ComplexSub(A, T);
   }
 }

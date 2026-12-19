@@ -18,15 +18,25 @@ complex_t ComplexSub(complex_t A, complex_t B);
 complex_t ComplexMult(complex_t A, complex_t B);
 
 // Rorder input values pre-computation
-void ReversePermute(int *x);
+void ReversePermute(complex_t *X);
 
-// Recursively computes a the FFT
-void FFTStage(complex_t *X, int N);
+// Computes a group of stride butterflies per stage
+void FFTButterflyGroup(complex_t *X, int stride);
 
 // Calls ReversePermute and FFTStage to allow for FFT computation
 void ComputeFFT(int *x, complex_t *X);
 
-// Computes the DFT of x
+/*********** FUNCTION ARCHIVE ***********/
+/*The following functions were developed for convenience but are left unused*/
+
+// Used to compute the DFT of an input signal
+// Used to verify correctness of recursive and iterative FFTs
+//
 void ComputeDFT(int *x, complex_t *X);
+
+// Used to compute the FFT of an input signal recursively
+// Used to develop FFTButterflyGroup() and ComputeFFT()
+//
+void RecursiveFFT(complex_t *X, int N);
 
 #endif // __FFT_H__

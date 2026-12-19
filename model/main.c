@@ -7,18 +7,21 @@ void PrintFT(complex_t *X);
 
 int main(void){
   int x[DFT_WIDTH] = {1, 2, 3, 4, 1, 2, 3, 4};
-  complex_t *DFT = malloc(DFT_WIDTH * sizeof(complex_t));
-  complex_t *FFT = malloc(DFT_WIDTH * sizeof(complex_t));    
+  complex_t *FFT = malloc(DFT_WIDTH * sizeof(complex_t));
 
-  printf("DFT Computation: \n");  // to verify correctness of following FFT computation
-  ComputeDFT(x, DFT);
-  PrintFT(DFT);
+  printf("Signal: \nx[n] = {");
+  for (int i=0; i < DFT_WIDTH; i++){
+    if (i > 0){
+      printf(", ");
+    }
+    printf("%d", x[i]);
+  }
+  printf("}\n");
 
   printf("FFT Computation: \n");
   ComputeFFT(x, FFT);
   PrintFT(FFT);
 
-  free(DFT);
   free(FFT);
 
   return 0;
