@@ -1,11 +1,13 @@
 #ifndef   __FFT_H__
 #define   __FFT_H__
 
+#include  <stdint.h>
+
 #define   DFT_WIDTH   8
 
 typedef struct {
-  int re;
-  int im;
+  int16_t re;
+  int16_t im;
 } complex_t;
 
 // Add two complex numbers

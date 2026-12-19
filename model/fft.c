@@ -2,8 +2,10 @@
 #include <string.h>
 #include <math.h>
 #include "fft.h"
+#include "lut.h"
 
-#define PI 3.14159265358979323846
+#define   PI          3.14159265358979323846
+#define   Q15_ROUND   (1 << 14)
 
 void PrintFT(complex_t *X);
 
@@ -23,8 +25,8 @@ complex_t ComplexSub(complex_t A, complex_t B){
 
 complex_t ComplexMult(complex_t A, complex_t B){
   complex_t P;
-  P.re = A.re * B.re + A.im * B.im;
-  P.im = A.re * B.im + A.im * B.re;
+  P.re = ((int32_t)A.re * B.re + (int32_t)A.im * B.im + Q15_ROUND) >> 15;
+  P.im = ((int32_t)A.re * B.im + (int32_t)A.im * B.re + Q15_ROUND) >> 15;
   return P;
 }
 
@@ -55,7 +57,17 @@ void FFTButterflyGroup(complex_t *X, int stride){
   complex_t A, B, T;
 
   for (int k=0; k < stride; k++){
-    complex_t W = {cos(2 * PI * k / (stride * 2)), -sin(2 * PI * k / (stride * 2))};
+    int index = (3142LL * k + stride / 2) / stride;
+
+    complex_t W;
+
+    if (index <= 1571){   // first quadrant
+      W.re = Sine[1571 - index];
+      W.im = -Sine[index];
+    } else {              // second quadrant
+      W.re = -Sine[index - 1571];
+      W.im = -Sine[3142 - index];
+    }
 
     A = X[k];
     B = X[k + stride];
