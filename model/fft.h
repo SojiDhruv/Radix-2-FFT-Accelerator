@@ -3,12 +3,17 @@
 
 #include  <stdint.h>
 
-#define   DFT_WIDTH   8
+#define   DFT_WIDTH   32
 
 typedef struct {
   int16_t re;
   int16_t im;
 } complex_t;
+
+typedef struct {
+  double re;
+  double im;
+} complex_ref_t;
 
 // Add two complex numbers
 complex_t ComplexAdd(complex_t A, complex_t B);
@@ -20,10 +25,10 @@ complex_t ComplexSub(complex_t A, complex_t B);
 complex_t ComplexMult(complex_t A, complex_t B);
 
 // Rorder input values pre-computation
-void ReversePermute(complex_t *X);
+void ReversePermute(int *x, complex_t *X);
 
-// Computes a group of stride butterflies per stage
-void FFTButterflyGroup(complex_t *X, int stride);
+// Computes a single butterfly
+void FFTButterfly(complex_t *X, int stride, int k);
 
 // Calls ReversePermute and FFTStage to allow for FFT computation
 void ComputeFFT(int *x, complex_t *X);
@@ -34,7 +39,7 @@ void ComputeFFT(int *x, complex_t *X);
 // Used to compute the DFT of an input signal
 // Used to verify correctness of recursive and iterative FFTs
 //
-void ComputeDFT(int *x, complex_t *X);
+void ComputeDFT(int *x, complex_ref_t *X);
 
 // Used to compute the FFT of an input signal recursively
 // Used to develop FFTButterflyGroup() and ComputeFFT()

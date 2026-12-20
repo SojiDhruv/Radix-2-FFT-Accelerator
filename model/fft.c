@@ -25,14 +25,19 @@ complex_t ComplexSub(complex_t A, complex_t B){
 
 complex_t ComplexMult(complex_t A, complex_t B){
   complex_t P;
-  P.re = ((int32_t)A.re * B.re + (int32_t)A.im * B.im + Q15_ROUND) >> 15;
+  P.re = ((int32_t)A.re * B.re - (int32_t)A.im * B.im + Q15_ROUND) >> 15;
   P.im = ((int32_t)A.re * B.im + (int32_t)A.im * B.re + Q15_ROUND) >> 15;
   return P;
 }
 
-void ReversePermute(complex_t *X){
+void ReversePermute(int *x, complex_t *X){
   if (X == NULL){
     return;
+  }
+
+  for (int i=0; i < DFT_WIDTH; i++){
+    X[i].re = x[i] * 256;  // 8 fractional fixed point bits
+    X[i].im = 0;
   }
 
   int indexRange = (int) log2(DFT_WIDTH);
@@ -53,46 +58,39 @@ void ReversePermute(complex_t *X){
   }
 }
 
-void FFTButterflyGroup(complex_t *X, int stride){
+void FFTButterfly(complex_t *X, int stride, int k){
   complex_t A, B, T;
+  int index = (3142LL * k + stride / 2) / stride;
 
-  for (int k=0; k < stride; k++){
-    int index = (3142LL * k + stride / 2) / stride;
+  complex_t W;
 
-    complex_t W;
-
-    if (index <= 1571){   // first quadrant
-      W.re = Sine[1571 - index];
-      W.im = -Sine[index];
-    } else {              // second quadrant
-      W.re = -Sine[index - 1571];
-      W.im = -Sine[3142 - index];
-    }
-
-    A = X[k];
-    B = X[k + stride];
-
-    T = ComplexMult(B, W);
-
-    X[k] = ComplexAdd(A, T);
-    X[k + stride] = ComplexSub(A, T);
+  if (index <= 1571){   // first quadrant
+    W.re = Sine[1571 - index];
+    W.im = -Sine[index];
+  } else {              // second quadrant
+    W.re = -Sine[index - 1571];
+    W.im = -Sine[3142 - index];
   }
+
+  A = X[k];
+  B = X[k + stride];
+
+  T = ComplexMult(B, W);
+
+  X[k] = ComplexAdd(A, T);
+  X[k + stride] = ComplexSub(A, T);
 }
 
 void ComputeFFT(int *x, complex_t *X){
-  for (int i=0; i < DFT_WIDTH; i++){
-    X[i].re = x[i];
-    X[i].im = 0;
-  }
-
-  ReversePermute(X);
+  ReversePermute(x, X);
   int stride = 1;
-  int stage = 1;
   int N = DFT_WIDTH;
 
-  while (stride <= DFT_WIDTH/2){
+  while (stride <= DFT_WIDTH / 2){
     for (int i = 0; i < N; i += 2){
-      FFTButterflyGroup(X + i * stride, stride);
+      for (int k=0; k < stride; k++){
+        FFTButterfly(X + i * stride, stride, k);
+      }
     }
     
     stride = stride * 2;
@@ -106,7 +104,7 @@ void ComputeFFT(int *x, complex_t *X){
 // Used to compute the DFT of an input signal
 // Used to verify correctness of recursive and iterative FFTs
 //
-void ComputeDFT(int *x, complex_t *X){
+void ComputeDFT(int *x, complex_ref_t *X){
   if (x == NULL || X == NULL){
     return;
   }
@@ -116,7 +114,7 @@ void ComputeDFT(int *x, complex_t *X){
 
   for (int k=0; k < DFT_WIDTH; k++){
     for (int n=0; n < DFT_WIDTH; n++){
-      complex_t W = {cos(2 * PI * n * k / DFT_WIDTH), -sin(2 * PI * n * k / DFT_WIDTH)};
+      complex_ref_t W = {cos(2 * PI * n * k / DFT_WIDTH), -sin(2 * PI * n * k / DFT_WIDTH)};
 
       X[k].re = X[k].re + (x[n] * W.re);  // real twiddle component
       X[k].im = X[k].im + (x[n] * W.im);  // complex twiddle component
