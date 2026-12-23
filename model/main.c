@@ -13,6 +13,9 @@ int Stride = 1;
 int Offset = 1;
 int N = DFT_WIDTH;
 
+complex_t Register_U0, Register_U1;
+int Cycles_Reuse;
+
 int Input[512] = {
   3, -1,  4,  1, -5,  9,  2, -6,
   5,  3, -5,  8,  9, -7,  9,  3,
@@ -80,32 +83,45 @@ int Input[512] = {
  -9,  8,  0, -5,  2,  9, -1,  3
 };
 
+//int Input[8] = {1, 2, 3, 4, 1, 2, 3, 4};
+
 int main(void){
-  complex_t *FFT = malloc(DFT_WIDTH * sizeof(complex_t));
+  complex_t *FFT_Reuse = malloc(DFT_WIDTH * sizeof (complex_t));
   complex_ref_t *DFT = malloc(DFT_WIDTH * sizeof(complex_ref_t));
 
   int cycles_par = 0;
-  int cycles_reuse = 0;
 
-  ReversePermute(Input, FFT);
+  ReversePermute(Input, FFT_Reuse);
 
-  while (Stride <= DFT_WIDTH / 2){
-    CycleParallel(FFT);
-    cycles_par++;
-  }
+  // while (Stride <= DFT_WIDTH / 2){
+  //   CycleParallel(FFT_Parallel);
+  //   cycles_par++;
+  // }
+
+  Stride = 1;
+  Cycles_Reuse = 0;
+
+  CycleReuse(FFT_Reuse);
   
   ComputeDFT(Input, DFT);
   
-  if (!Compare(DFT, FFT)){
+  printf("DFT: \n");
+  PrintDFT(DFT);
+  printf("FFT: \n");
+  PrintFFT(FFT_Reuse);
+
+  if (!Compare(DFT, FFT_Reuse)){
     return 0;
   }
 
-  int time_ns = cycles_par * 10; // 100 Mhz clock
+  int time_ns = Cycles_Reuse * 10; // 100 Mhz clock
+  double time_us = Cycles_Reuse * 0.010;
 
-  printf("Parallel Cycles: %d\n", cycles_par);
-  printf("Time in ns: %d\n", time_ns);
+  printf("Parallel Cycles: %d\n", Cycles_Reuse);
+  printf("Time in ns: %d at 100 MHz\n", time_ns);
+  printf("Time in us: %2lf at 100 MHz\n", time_us);
 
-  free(FFT);
+  free(FFT_Reuse);
   free(DFT);
 
   return 0;
@@ -127,9 +143,30 @@ void CycleParallel(complex_t *X){
 }
 
 // This structure will have two butterflies in parallel, repeating N/2/2 = N/4 times per stage
-// Two butterflies in 1 clock cycle -> N/4 * log2(N) total cycles
+// Two butterflies in 1 clock cycle -> N/4 * log2(N) total cycles (without pipeline)
 //
 void CycleReuse(complex_t *X){
+  for (int stage = 1; stage <= log2(DFT_WIDTH); stage++){
+    for (int cycle = 0; cycle < N/4; cycle++){
+      int b0 = 2 * cycle;
+      int b1 = 2 * cycle + 1;
+
+      int d = 1 << (stage - 1);
+
+      int A0 = (2 * d) * (b0 / d) + (b0 % d);
+      
+      int A1 = (2 * d) * (b1 / d) + (b1 % d);
+
+      int k0 = (b0 % d);
+      int k1 = (b1 % d);
+
+      FFTButterfly(X + A0 - k0, Stride, k0);
+      FFTButterfly(X + A1 - k1, Stride, k1);
+
+      Cycles_Reuse++;
+    }
+    Stride *= 2;
+  }
 }
 
 int Compare(complex_ref_t *DFT, complex_t *FFT){

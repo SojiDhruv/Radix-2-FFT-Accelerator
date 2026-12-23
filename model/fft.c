@@ -68,7 +68,11 @@ void FFTButterfly(complex_t *X, int stride, int k){
   A = X[k];
   B = X[k + stride];
 
-  T = (index == 0) ? B : ComplexMult(B, Twiddle[index]);
+  if (index == 0){
+    T = B;
+  } else {
+    T = ComplexMult(B, Twiddle[index]);
+  }
 
   X[k] = ComplexAdd(A, T);
   X[k + stride] = ComplexSub(A, T);
