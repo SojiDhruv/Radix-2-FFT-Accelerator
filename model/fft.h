@@ -3,11 +3,13 @@
 
 #include  <stdint.h>
 
-#define   DFT_WIDTH   32
+#define   DFT_WIDTH   512
+#define   PI          3.14159265358979323846
+#define   Q15_ROUND   (1 << 14)
 
 typedef struct {
-  int16_t re;
-  int16_t im;
+  int32_t re;
+  int32_t im;
 } complex_t;
 
 typedef struct {

@@ -1,3 +1,5 @@
+.vscode/
+
 # Compiled object files
 *.o
 *.obj
@@ -6,6 +8,7 @@
 *.exe
 *.out
 main
+fft
 
 # Static and shared libraries
 *.a
