@@ -9,6 +9,7 @@
 *.out
 main
 fft
+memory
 
 # Static and shared libraries
 *.a

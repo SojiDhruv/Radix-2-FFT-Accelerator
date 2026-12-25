@@ -1,19 +1,16 @@
-#include <stdio.h>
 #include <stdlib.h>
-#include <math.h>
+#include <stdio.h>
+#include "verification.h"
+#include "reference.h"
+#include "memory.h"
+#include "types.h"
 #include "fft.h"
-
-int Compare(complex_ref_t *DFT, complex_t *FFT);
-void PrintFFT(complex_t *X);
-void PrintDFT(complex_ref_t *X);
-void CycleParallel(complex_t *X);
-void CycleReuse(complex_t *X);
 
 int Stride = 1;
 int Offset = 1;
 int N = DFT_WIDTH;
 
-complex_t Register_U0, Register_U1;
+bank_t B0, B1;
 int Cycles_Reuse;
 
 int Input[512] = {
@@ -86,177 +83,38 @@ int Input[512] = {
 //int Input[8] = {1, 2, 3, 4, 1, 2, 3, 4};
 
 int main(void){
-  complex_t *FFT_Reuse = malloc(DFT_WIDTH * sizeof (complex_t));
+  complex_t *FFT = malloc(DFT_WIDTH * sizeof(complex_t));
   complex_ref_t *DFT = malloc(DFT_WIDTH * sizeof(complex_ref_t));
 
-  int cycles_par = 0;
+  bank_t B0, B1;
 
-  ReversePermute(Input, FFT_Reuse);
+  int Cycles_Reuse;
 
-  // while (Stride <= DFT_WIDTH / 2){
-  //   CycleParallel(FFT_Parallel);
-  //   cycles_par++;
-  // }
+  ReversePermute(Input, FFT);
+  BankInit(&B0, &B1, FFT);
 
-  Stride = 1;
-  Cycles_Reuse = 0;
+  Cycles_Reuse = CycleReuse(&B0, &B1);
+  LoadFFT(&B0, &B1, FFT);
 
-  CycleReuse(FFT_Reuse);
-  
   ComputeDFT(Input, DFT);
-  
-  printf("DFT: \n");
-  PrintDFT(DFT);
-  printf("FFT: \n");
-  PrintFFT(FFT_Reuse);
 
-  if (!Compare(DFT, FFT_Reuse)){
+  if (!Compare(DFT, FFT)){
+    printf("FFT:\n");
+    PrintFFT(FFT);
+    printf("DFT:\n");
+    PrintDFT(DFT);
     return 0;
   }
 
   int time_ns = Cycles_Reuse * 10; // 100 Mhz clock
-  double time_us = Cycles_Reuse * 0.010;
+  double time_us = Cycles_Reuse * 0.01;
 
   printf("Parallel Cycles: %d\n", Cycles_Reuse);
   printf("Time in ns: %d at 100 MHz\n", time_ns);
   printf("Time in us: %2lf at 100 MHz\n", time_us);
 
-  free(FFT_Reuse);
+  free(FFT);
   free(DFT);
 
   return 0;
-}
-
-// this structure has multiple butterflies in parallel
-// N/2 butterflies at a time
-// Each cycle is a 1 clock cycle -> log2(N) total cycles
-//
-void CycleParallel(complex_t *X){
-  for (int i=0; i < N; i += 2){
-    for (int k=0; k < Stride; k++){
-      FFTButterfly(X + i * Stride, Stride, k);
-    }
-  }
- 
-  Stride *= 2;
-  N /= 2;
-}
-
-// This structure will have two butterflies in parallel, repeating N/2/2 = N/4 times per stage
-// Two butterflies in 1 clock cycle -> N/4 * log2(N) total cycles (without pipeline)
-//
-void CycleReuse(complex_t *X){
-  for (int stage = 1; stage <= log2(DFT_WIDTH); stage++){
-    for (int cycle = 0; cycle < N/4; cycle++){
-      int b0 = 2 * cycle;
-      int b1 = 2 * cycle + 1;
-
-      int d = 1 << (stage - 1);
-
-      int A0 = (2 * d) * (b0 / d) + (b0 % d);
-      
-      int A1 = (2 * d) * (b1 / d) + (b1 % d);
-
-      int k0 = (b0 % d);
-      int k1 = (b1 % d);
-
-      FFTButterfly(X + A0 - k0, Stride, k0);
-      FFTButterfly(X + A1 - k1, Stride, k1);
-
-      Cycles_Reuse++;
-    }
-    Stride *= 2;
-  }
-}
-
-int Compare(complex_ref_t *DFT, complex_t *FFT){
-  int errors = 0;
-  double tolerance = 0.05;
-
-  for (int i=0; i < DFT_WIDTH; i++){
-    double reError = fabs(DFT[i].re - (FFT[i].re / 256.0));
-    double imError = fabs(DFT[i].im - (FFT[i].im / 256.0));
-
-    if (reError > tolerance || imError > tolerance){
-      printf("Bin %d of FFT is incorrect.\n", i);
-      errors++;
-    }
-  }
-
-  if (errors){
-    return 0;
-  } else {
-    printf("FFT is correct.\n");
-    return 1;
-  }
-}
-
-void PrintFFT(complex_t *X){
-  const double roundCutoff = 0.005 * 256;
-  double re, im;
-
-  printf("X[k] = {");
-
-  for (size_t k = 0; k < DFT_WIDTH; k++) {
-    if (X[k].re < roundCutoff && X[k].re > -roundCutoff){
-      re = 0;
-    } else {
-      re = X[k].re / 256.0;
-    }
-
-    if (X[k].im < roundCutoff && X[k].im > -roundCutoff){
-      im = 0;
-    } else {
-      im = X[k].im / 256.0;
-    }
-
-    if (k > 0){
-        printf(", ");
-    }
-
-    if (re && im){
-      printf("%.2lf %c j%.2lf", re, im < 0 ? '-':'+', fabs(im));
-    } else if (im){
-      printf("j%.2lf", im);
-    } else {
-      printf("%.2lf", re);
-    }
-  }
-
-  printf("}\n");
-}
-
-void PrintDFT(complex_ref_t *X){
-  const double roundCutoff = 0.005;
-  double re, im;
-
-  printf("X[k] = {");
-
-  for (size_t k = 0; k < DFT_WIDTH; k++) {
-    if (X[k].re < roundCutoff && X[k].re > -roundCutoff){
-      re = 0;
-    } else {
-      re = X[k].re;
-    }
-
-    if (X[k].im < roundCutoff && X[k].im > -roundCutoff){
-      im = 0;
-    } else {
-      im = X[k].im;
-    }
-
-    if (k > 0){
-        printf(", ");
-    }
-
-    if (re && im){
-      printf("%.2lf %c j%.2lf", re, im < 0 ? '-':'+', fabs(im));
-    } else if (im){
-      printf("j%.2lf", im);
-    } else {
-      printf("%.2lf", re);
-    }
-  }
-
-  printf("}\n");
 }

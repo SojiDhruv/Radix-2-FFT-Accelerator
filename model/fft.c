@@ -2,45 +2,21 @@
 #include <string.h>
 #include <math.h>
 #include "fft.h"
+#include "types.h"
+#include "helpers.h"
+#include "memory.h"
 #include "lut.h"
-
-void PrintFT(complex_t *X);
-
-complex_t ComplexAdd(complex_t a, complex_t b){
-  complex_t s;
-  s.re = (int32_t)((int64_t)a.re + b.re);
-  s.im = (int32_t)((int64_t)a.im + b.im);
-  return s;
-}
-
-complex_t ComplexSub(complex_t a, complex_t b){
-  complex_t d;
-  d.re = (int32_t)((int64_t)a.re - b.re);
-  d.im = (int32_t)((int64_t)a.im - b.im);
-  return d;
-}
-
-complex_t ComplexMult(complex_t a, complex_t b){
-  complex_t p;
-  int64_t re, im;
-
-  re = ((int64_t)a.re * b.re - (int64_t)a.im * b.im + Q15_ROUND) >> 15;
-  im = ((int64_t)a.re * b.im + (int64_t)a.im * b.re + Q15_ROUND) >> 15;
-  
-  p.re = (int32_t)re;
-  p.im = (int32_t)im;
-  
-  return p;
-}
 
 void ReversePermute(int *x, complex_t *X){
   if (X == NULL){
     return;
   }
 
-  for (int i=0; i < DFT_WIDTH; i++){
-    X[i].re = x[i] * 256;  // 8 fractional fixed point bits
-    X[i].im = 0;
+  if (x != NULL){
+    for (int i=0; i < DFT_WIDTH; i++){
+      X[i].re = x[i] * 256;
+      X[i].im = 0;
+    }
   }
 
   int indexRange = (int) log2(DFT_WIDTH);
@@ -61,87 +37,88 @@ void ReversePermute(int *x, complex_t *X){
   }
 }
 
-void FFTButterfly(complex_t *X, int stride, int k){
-  complex_t A, B, T;
-  int index = k * (TWIDDLE_LUT_SIZE / (2 * stride));
-
-  A = X[k];
-  B = X[k + stride];
-
+void FFTButterfly(coefficients_t *C){
+  int index = C->k * (TWIDDLE_LUT_SIZE / (2 * C->stride));
+  complex_t T;
+  
   if (index == 0){
-    T = B;
+    T = C->B;
   } else {
-    T = ComplexMult(B, Twiddle[index]);
+    T = ComplexMult(C->B, Twiddle[index]);
   }
 
-  X[k] = ComplexAdd(A, T);
-  X[k + stride] = ComplexSub(A, T);
+  C->B = ComplexSub(C->A, T);
+  C->A = ComplexAdd(C->A, T);
 }
 
-void ComputeFFT(int *x, complex_t *X){
-  ReversePermute(x, X);
-  int stride = 1;
-  int N = DFT_WIDTH;
+// This structure will have one butterfly, repeating N/2 times per stage
+// One butterfly in 1 clock cycle -> N/2 * log2(N) total cycles (without pipeline)
+//
+int CycleReuse(bank_t *B0, bank_t *B1){
+  coefficients_t C;
+  int cycles = 0;
 
-  while (stride <= DFT_WIDTH / 2){
-    for (int i = 0; i < N; i += 2){
-      for (int k=0; k < stride; k++){
-        FFTButterfly(X + i * stride, stride, k);
+  C.stride = 1;
+
+  for (int stage = 1; stage <= log2(DFT_WIDTH); stage++){
+    for (int cycle = 0; cycle < DFT_WIDTH / 2; cycle++){
+      BankTick(B0);
+      BankTick(B1);
+
+      int d = 1 << (stage - 1);
+      C.k = (cycle % d);
+
+      int addr_A = ((2 * d) * (cycle / d) + (cycle % d));
+      int addr_B = (addr_A + d); 
+
+      int ParityA = Parity(addr_A);
+
+      if (!ParityA){
+        if (!BankRead(B0, addr_A >> 1, &C.A)){
+          printf("Bank 0 read failed.\n");
+          return 0;
+        }
+        if (!BankRead(B1, addr_B >> 1, &C.B)){
+          printf("Bank 1 read failed.\n");
+          return 0;
+        }
+      } else {
+        if (!BankRead(B1, addr_A >> 1, &C.A)){
+          printf("Bank 1 read failed.\n");
+          return 0;
+        }
+        if (!BankRead(B0, addr_B >> 1, &C.B)){
+          printf("Bank 0 read failed.\n");
+          return 0;
+        }        
       }
+
+      FFTButterfly(&C);
+
+      if (!ParityA){
+        if (!BankWrite(B0, addr_A >> 1, C.A)){
+          printf("Bank 0 read failed.\n");
+          return 0;
+        }
+        if (!BankWrite(B1, addr_B >> 1, C.B)){
+          printf("Bank 1 read failed.\n");
+          return 0;
+        }
+      } else {
+        if (!BankWrite(B1, addr_A >> 1, C.A)){
+          printf("Bank 1 read failed.\n");
+          return 0;
+        }
+        if (!BankWrite(B0, addr_B >> 1, C.B)){
+          printf("Bank 0 read failed.\n");
+          return 0;
+        }        
+      }
+
+      cycles++;
     }
-    
-    stride = stride * 2;
-    N = N / 2;
-  }
-}
-
-/*********** FUNCTION ARCHIVE ***********/
-/*The following functions were developed for convenience but are left unused*/
-
-// Used to compute the DFT of an input signal
-// Used to verify correctness of recursive and iterative FFTs
-//
-void ComputeDFT(int *x, complex_ref_t *X){
-  if (x == NULL || X == NULL){
-    return;
+    C.stride *= 2;
   }
 
-  int n, k;
-  memset(X, 0, DFT_WIDTH * sizeof(*X));
-
-  for (int k=0; k < DFT_WIDTH; k++){
-    for (int n=0; n < DFT_WIDTH; n++){
-      complex_ref_t W = {cos(2 * PI * n * k / DFT_WIDTH), -sin(2 * PI * n * k / DFT_WIDTH)};
-
-      X[k].re = X[k].re + (x[n] * W.re);  // real twiddle component
-      X[k].im = X[k].im + (x[n] * W.im);  // complex twiddle component
-    }
-  }
-}
-
-// Used to compute the FFT of an input signal recursively
-// Used to develop FFTButterflyGroup() and ComputeFFT()
-//
-void RecursiveFFT(complex_t *X, int N){
-  if (N == 1){
-    return;
-  }
-
-  complex_t A, B, T;
-  int stride = N/2;
-
-  RecursiveFFT(X, N/2);
-  RecursiveFFT(X + stride, N/2);
-
-  for (int k=0; k < stride; k++){
-    complex_t W = {cos(2 * PI * k / N), -sin(2 * PI * k / N)};
-
-    A = X[k];
-    B = X[k + stride];
-
-    T = ComplexMult(B, W);
-
-    X[k] = ComplexAdd(A, T);
-    X[k + stride] = ComplexSub(A, T);
-  }
+  return cycles;
 }
